@@ -1,34 +1,61 @@
-import 'dart:math';
+import 'package:appcontato/database_helper.dart';
 import 'package:flutter/material.dart';
 
 class MeusContatos extends StatefulWidget {
-  MeusContatos({super.key});
+  const MeusContatos({super.key});
 
   @override
   State<MeusContatos> createState() => _MeusContatosState();
 }
 
 class _MeusContatosState extends State<MeusContatos> {
-  final List<Map<String, dynamic>> contatos = [];
+  List<Map<String, dynamic>> contatos = [];
 
-  // Função auxiliar para gerar iniciais a partir do nome
+  @override
+  void initState() {
+    super.initState();
+    carregarContatos();
+  }
+
+  // Carregar contatos do banco de dados
+  void carregarContatos() async {
+    final dados = await DatabaseHelper.buscarContatos();
+
+    if (mounted) {
+      setState(() {
+        contatos = dados;
+      });
+    }
+  }
+
+  // Gerar iniciais a partir do nome
   String gerarInicial(String nome) {
     List<String> partes = nome.trim().split(' ');
+
     if (partes.length >= 2) {
       return '${partes[0][0]}${partes[1][0]}'.toUpperCase();
     } else if (partes.isNotEmpty && partes[0].isNotEmpty) {
       return partes[0][0].toUpperCase();
     }
+
     return '?';
   }
 
-  // Marcar contato como favorito
-  void marcarFavorito(int index) {
-    setState(() {
-      contatos[index]['situacao'] = !contatos[index]['situacao'];
-    });
+  // Marcar ou desmarcar contato como favorito
+  void marcarFavorito(int index) async {
+    final contato = contatos[index];
+
+    final novaSituacao = contato['situacao'] == 1 ? 0 : 1;
+
+    await DatabaseHelper.atualizarFavorito(
+      contato['id'],
+      novaSituacao,
+    );
+
+    carregarContatos();
   }
 
+  // Adicionar novo contato
   void adicionarContato() {
     final adicionarNome = TextEditingController();
     final adicionarTelefone = TextEditingController();
@@ -37,48 +64,56 @@ class _MeusContatosState extends State<MeusContatos> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: Text('Novo Contato'),
+          title: const Text('Novo Contato'),
+
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: adicionarNome,
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
+                  labelText: 'Nome',
                   hintText: 'Digite o nome do contato...',
                 ),
               ),
+
+              const SizedBox(height: 10),
+
               TextField(
                 controller: adicionarTelefone,
                 keyboardType: TextInputType.phone,
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
+                  labelText: 'Telefone',
                   hintText: 'Digite o telefone...',
                 ),
               ),
             ],
           ),
+
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text('Cancelar'),
-            ),
-            TextButton(
               onPressed: () {
-                if (adicionarNome.text.isNotEmpty) {
-                  setState(() {
-                    contatos.add({
-                      'nome': adicionarNome.text,
-                      'inicial': gerarInicial(adicionarNome.text),
-                      'telefone': adicionarTelefone.text.isNotEmpty
-                          ? adicionarTelefone.text
-                          : '(14) 99999-9999',
-                      'situacao': false,
-                      'cor': Colors.amber, //Cor padrão para novos contatos
-                    });
-                  });
-                  Navigator.pop(context);
+                Navigator.pop(context);
+              },
+              child: const Text('Cancelar'),
+            ),
+
+            TextButton(
+              onPressed: () async {
+                if (adicionarNome.text.trim().isNotEmpty) {
+                  await DatabaseHelper.inserirContato(
+                    adicionarNome.text.trim(),
+                    adicionarTelefone.text.trim(),
+                  );
+
+                  carregarContatos();
+
+                  if (context.mounted) {
+                    Navigator.pop(context);
+                  }
                 }
               },
-              child: Text('Adicionar'),
+              child: const Text('Adicionar'),
             ),
           ],
         );
@@ -90,44 +125,81 @@ class _MeusContatosState extends State<MeusContatos> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text("Meus contatos"),
+        title: const Text('Meus contatos'),
         centerTitle: true,
       ),
+
       body: contatos.isEmpty
-          ? Center(
+          ? const Center(
               child: Text(
                 'Nenhum Contato Encontrado...',
-                style: TextStyle(fontSize: 20, color: Colors.grey),
+                style: TextStyle(
+                  fontSize: 20,
+                  color: Colors.grey,
+                ),
               ),
             )
           : ListView.builder(
-              padding: EdgeInsets.all(12),
+              padding: const EdgeInsets.all(12),
+
               itemCount: contatos.length,
+
               itemBuilder: (context, index) {
                 final contato = contatos[index];
-                final bool situacao = contato['situacao'];
+
+                final bool situacao = contato['situacao'] == 1;
 
                 return Card(
-                  margin: EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                  margin: const EdgeInsets.symmetric(
+                    vertical: 8,
+                    horizontal: 10,
+                  ),
+
                   child: ListTile(
                     horizontalTitleGap: 8,
+
+                    // Inicial do contato
                     leading: CircleAvatar(
                       radius: 25,
-                      backgroundColor: contato['cor'] ?? Colors.blueGrey,
+                      backgroundColor: Colors.deepOrange,
+
                       child: Text(
-                        contato['inicial'] ?? '?',
-                        style: TextStyle(fontSize: 16, color: Colors.white),
+                        gerarInicial(
+                          contato['nome'] ?? '',
+                        ),
+
+                        style: const TextStyle(
+                          fontSize: 16,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
+
+                    // Nome
                     title: Text(
-                      contato['nome'],
-                      style: TextStyle(fontSize: 17),
+                      contato['nome'] ?? 'Sem nome',
+
+                      style: const TextStyle(
+                        fontSize: 17,
+                      ),
                     ),
-                    subtitle: Text(contato['telefone'] ?? 'Sem telefone'),
+
+                    // Telefone
+                    subtitle: Text(
+                      contato['telefone']?.toString().isNotEmpty == true
+                          ? contato['telefone']
+                          : 'Sem telefone',
+                    ),
+
+                    // Favorito
                     trailing: GestureDetector(
-                      onTap: () => marcarFavorito(index),
+                      onTap: () {
+                        marcarFavorito(index);
+                      },
+
                       child: Icon(
                         Icons.star,
+
                         color: situacao ? Colors.amber : Colors.grey,
                       ),
                     ),
@@ -135,11 +207,18 @@ class _MeusContatosState extends State<MeusContatos> {
                 );
               },
             ),
+
+      // Botão para adicionar contato
       floatingActionButton: FloatingActionButton(
         onPressed: adicionarContato,
+
         backgroundColor: Colors.deepOrange,
-        shape: CircleBorder(),
-        child: Icon(Icons.add),
+
+        shape: const CircleBorder(),
+
+        child: const Icon(
+          Icons.add,
+        ),
       ),
     );
   }
