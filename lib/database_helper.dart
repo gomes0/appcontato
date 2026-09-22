@@ -17,7 +17,7 @@ class DatabaseHelper {
 
     return openDatabase(
       caminho,
-      version: 1,
+      version: 2,
       onCreate: (db, versao) {
         return db.execute(
           '''
@@ -25,17 +25,34 @@ class DatabaseHelper {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             nome TEXT,
             telefone TEXT,
-            situacao INTEGER
+            situacao INTEGER,
+            categoria TEXT
           )
           ''',
         );
       },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('ALTER TABLE contatos ADD COLUMN categoria TEXT');
+        }
+      },
     );
   }
 
-  // READ
-  static Future<List<Map<String, dynamic>>> buscarContatos() async {
+  // READ - Buscar contatos com suporte a filtro (Fase G)
+  static Future<List<Map<String, dynamic>>> buscarContatos({
+    int? filtroSituacao,
+  }) async {
     final db = await DatabaseHelper.database;
+
+    if (filtroSituacao != null) {
+      return db.query(
+        'contatos',
+        where: 'situacao = ?',
+        whereArgs: [filtroSituacao],
+        orderBy: 'nome ASC',
+      );
+    }
 
     return db.query(
       'contatos',
@@ -43,10 +60,11 @@ class DatabaseHelper {
     );
   }
 
-  // CREATE
+  // CREATE - Inserir novo contato com categoria (Fase H)
   static Future<void> inserirContato(
     String nome,
     String telefone,
+    String categoria,
   ) async {
     final db = await DatabaseHelper.database;
 
@@ -56,11 +74,12 @@ class DatabaseHelper {
         'nome': nome,
         'telefone': telefone,
         'situacao': 0,
+        'categoria': categoria,
       },
     );
   }
 
-  // UPDATE - favorito
+  // UPDATE - Favorito
   static Future<void> atualizarFavorito(
     int id,
     int situacao,
@@ -72,6 +91,17 @@ class DatabaseHelper {
       {
         'situacao': situacao,
       },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  // DELETE - Excluir contato
+  static Future<int> excluirContato(int id) async {
+    final db = await DatabaseHelper.database;
+
+    return await db.delete(
+      'contatos',
       where: 'id = ?',
       whereArgs: [id],
     );

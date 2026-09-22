@@ -1,4 +1,5 @@
 import 'package:appcontato/database_helper.dart';
+import 'package:appcontato/sobre_page.dart'; // Certifique-se do caminho correto
 import 'package:flutter/material.dart';
 
 class MeusContatos extends StatefulWidget {
@@ -10,6 +11,10 @@ class MeusContatos extends StatefulWidget {
 
 class _MeusContatosState extends State<MeusContatos> {
   List<Map<String, dynamic>> contatos = [];
+  int? filtroAtual; // null: Todos, 1: Favoritos, 0: Não Favoritos
+
+  // Lista padrão de categorias para o Dropdown
+  final List<String> categorias = ['Pessoal', 'Trabalho', 'Família', 'Outros'];
 
   @override
   void initState() {
@@ -17,18 +22,16 @@ class _MeusContatosState extends State<MeusContatos> {
     carregarContatos();
   }
 
-  // Carregar contatos do banco de dados
   void carregarContatos() async {
-    final dados = await DatabaseHelper.buscarContatos();
+    final dados = await DatabaseHelper.buscarContatos(filtroSituacao: filtroAtual);
 
     if (mounted) {
       setState(() {
-        contatos = dados;
+        contatos = List<Map<String, dynamic>>.from(dados);
       });
     }
   }
 
-  // Gerar iniciais a partir do nome
   String gerarInicial(String nome) {
     List<String> partes = nome.trim().split(' ');
 
@@ -41,10 +44,8 @@ class _MeusContatosState extends State<MeusContatos> {
     return '?';
   }
 
-  // Marcar ou desmarcar contato como favorito
   void marcarFavorito(int index) async {
     final contato = contatos[index];
-
     final novaSituacao = contato['situacao'] == 1 ? 0 : 1;
 
     await DatabaseHelper.atualizarFavorito(
@@ -55,67 +56,83 @@ class _MeusContatosState extends State<MeusContatos> {
     carregarContatos();
   }
 
-  // Adicionar novo contato
   void adicionarContato() {
     final adicionarNome = TextEditingController();
     final adicionarTelefone = TextEditingController();
+    String categoriaSelecionada = categorias.first;
 
     showDialog(
       context: context,
       builder: (context) {
-        return AlertDialog(
-          title: const Text('Novo Contato'),
-
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: adicionarNome,
-                decoration: const InputDecoration(
-                  labelText: 'Nome',
-                  hintText: 'Digite o nome do contato...',
-                ),
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Novo Contato'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: adicionarNome,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome',
+                      hintText: 'Digite o nome do contato...',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: adicionarTelefone,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Telefone',
+                      hintText: 'Digite o telefone...',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: categoriaSelecionada,
+                    decoration: const InputDecoration(labelText: 'Categoria'),
+                    items: categorias.map((String cat) {
+                      return DropdownMenuItem<String>(
+                        value: cat,
+                        child: Text(cat),
+                      );
+                    }).toList(),
+                    onChanged: (String? novoValor) {
+                      if (novoValor != null) {
+                        setDialogState(() {
+                          categoriaSelecionada = novoValor;
+                        });
+                      }
+                    },
+                  ),
+                ],
               ),
-
-              const SizedBox(height: 10),
-
-              TextField(
-                controller: adicionarTelefone,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Telefone',
-                  hintText: 'Digite o telefone...',
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancelar'),
                 ),
-              ),
-            ],
-          ),
+                TextButton(
+                  onPressed: () async {
+                    if (adicionarNome.text.trim().isNotEmpty) {
+                      await DatabaseHelper.inserirContato(
+                        adicionarNome.text.trim(),
+                        adicionarTelefone.text.trim(),
+                        categoriaSelecionada,
+                      );
 
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-              },
-              child: const Text('Cancelar'),
-            ),
+                      carregarContatos();
 
-            TextButton(
-              onPressed: () async {
-                if (adicionarNome.text.trim().isNotEmpty) {
-                  await DatabaseHelper.inserirContato(
-                    adicionarNome.text.trim(),
-                    adicionarTelefone.text.trim(),
-                  );
-
-                  carregarContatos();
-
-                  if (context.mounted) {
-                    Navigator.pop(context);
-                  }
-                }
-              },
-              child: const Text('Adicionar'),
-            ),
-          ],
+                      if (context.mounted) {
+                        Navigator.pop(context);
+                      }
+                    }
+                  },
+                  child: const Text('Adicionar'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -128,97 +145,170 @@ class _MeusContatosState extends State<MeusContatos> {
         title: const Text('Meus contatos'),
         centerTitle: true,
       ),
-
+      drawer: Drawer(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            const DrawerHeader(
+              decoration: BoxDecoration(color: Colors.deepOrange),
+              child: Text(
+                "Meus Contatos",
+                style: TextStyle(color: Colors.white, fontSize: 22),
+              ),
+            ),
+            // Fase G - Filtro: Todos os Contatos
+            ListTile(
+              leading: const Icon(Icons.contacts),
+              title: const Text("Todos os Contatos"),
+              selected: filtroAtual == null,
+              onTap: () {
+                setState(() => filtroAtual = null);
+                carregarContatos();
+                Navigator.pop(context);
+              },
+            ),
+            // Fase G - Filtro: Favoritos
+            ListTile(
+              leading: const Icon(Icons.star, color: Colors.amber),
+              title: const Text("Favoritos"),
+              selected: filtroAtual == 1,
+              onTap: () {
+                setState(() => filtroAtual = 1);
+                carregarContatos();
+                Navigator.pop(context);
+              },
+            ),
+            // Fase G - Filtro: Não Favoritos
+            ListTile(
+              leading: const Icon(Icons.star_border),
+              title: const Text("Não Favoritos"),
+              selected: filtroAtual == 0,
+              onTap: () {
+                setState(() => filtroAtual = 0);
+                carregarContatos();
+                Navigator.pop(context);
+              },
+            ),
+            const Divider(),
+            // Fase F - Página de Sobre
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text("Sobre o Aplicativo"),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SobrePage()),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
       body: contatos.isEmpty
           ? const Center(
               child: Text(
                 'Nenhum Contato Encontrado...',
-                style: TextStyle(
-                  fontSize: 20,
-                  color: Colors.grey,
-                ),
+                style: TextStyle(fontSize: 20, color: Colors.grey),
               ),
             )
           : ListView.builder(
               padding: const EdgeInsets.all(12),
-
               itemCount: contatos.length,
-
               itemBuilder: (context, index) {
                 final contato = contatos[index];
-
                 final bool situacao = contato['situacao'] == 1;
+                final String tel = contato['telefone']?.toString().isNotEmpty == true
+                    ? contato['telefone']
+                    : 'Sem telefone';
+                final String cat = contato['categoria'] ?? 'Sem Categoria';
 
-                return Card(
-                  margin: const EdgeInsets.symmetric(
-                    vertical: 8,
-                    horizontal: 10,
+                return Dismissible(
+                  key: ValueKey(contato['id']),
+                  direction: DismissDirection.endToStart,
+                  background: Container(
+                    color: Colors.red,
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    margin: const EdgeInsets.symmetric(vertical: 8),
+                    child: const Icon(Icons.delete, color: Colors.white, size: 30),
                   ),
+                  confirmDismiss: (direction) async {
+                    return await showDialog<bool>(
+                          context: context,
+                          builder: (BuildContext context) {
+                            return AlertDialog(
+                              title: const Text('Confirmar exclusão'),
+                              content: Text('Deseja realmente excluir ${contato['nome']}?'),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(context).pop(false),
+                                  child: const Text('Cancelar'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.of(context).pop(true),
+                                  child: const Text('Excluir', style: TextStyle(color: Colors.red)),
+                                ),
+                              ],
+                            );
+                          },
+                        ) ??
+                        false;
+                  },
+                  onDismissed: (direction) async {
+                    final idContato = contato['id'];
+                    final nomeContato = contato['nome'];
 
-                  child: ListTile(
-                    horizontalTitleGap: 8,
+                    setState(() {
+                      contatos.removeAt(index);
+                    });
 
-                    // Inicial do contato
-                    leading: CircleAvatar(
-                      radius: 25,
-                      backgroundColor: Colors.deepOrange,
+                    await DatabaseHelper.excluirContato(idContato);
 
-                      child: Text(
-                        gerarInicial(
-                          contato['nome'] ?? '',
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('$nomeContato removido!'),
+                          duration: const Duration(seconds: 2),
                         ),
-
-                        style: const TextStyle(
-                          fontSize: 16,
-                          color: Colors.white,
+                      );
+                    }
+                  },
+                  child: Card(
+                    margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                    child: ListTile(
+                      horizontalTitleGap: 8,
+                      leading: CircleAvatar(
+                        radius: 25,
+                        backgroundColor: Colors.deepOrange,
+                        child: Text(
+                          gerarInicial(contato['nome'] ?? ''),
+                          style: const TextStyle(fontSize: 16, color: Colors.white),
                         ),
                       ),
-                    ),
-
-                    // Nome
-                    title: Text(
-                      contato['nome'] ?? 'Sem nome',
-
-                      style: const TextStyle(
-                        fontSize: 17,
+                      title: Text(
+                        contato['nome'] ?? 'Sem nome',
+                        style: const TextStyle(fontSize: 17),
                       ),
-                    ),
-
-                    // Telefone
-                    subtitle: Text(
-                      contato['telefone']?.toString().isNotEmpty == true
-                          ? contato['telefone']
-                          : 'Sem telefone',
-                    ),
-
-                    // Favorito
-                    trailing: GestureDetector(
-                      onTap: () {
-                        marcarFavorito(index);
-                      },
-
-                      child: Icon(
-                        Icons.star,
-
-                        color: situacao ? Colors.amber : Colors.grey,
+                      // Fase H - Exibição da categoria ao lado do telefone
+                      subtitle: Text('$tel | $cat'),
+                      trailing: GestureDetector(
+                        onTap: () => marcarFavorito(index),
+                        child: Icon(
+                          Icons.star,
+                          color: situacao ? Colors.amber : Colors.grey,
+                        ),
                       ),
                     ),
                   ),
                 );
               },
             ),
-
-      // Botão para adicionar contato
       floatingActionButton: FloatingActionButton(
         onPressed: adicionarContato,
-
         backgroundColor: Colors.deepOrange,
-
         shape: const CircleBorder(),
-
-        child: const Icon(
-          Icons.add,
-        ),
+        child: const Icon(Icons.add),
       ),
     );
   }
